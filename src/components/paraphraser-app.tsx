@@ -13,29 +13,19 @@ import {
   Zap,
 } from "lucide-react";
 import Image from "next/image";
-import { cloneElement, useEffect, useMemo, useState } from "react";
+import { cloneElement, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { useLanguage } from "@/components/language-provider";
+import { localeLabels, locales, modeIds, toneIds, type ModeId, type ToneId } from "@/lib/i18n";
 
-const modes = [
-  { id: "standard", label: "Standard" },
-  { id: "fluency", label: "Fluency" },
-  { id: "formal", label: "Formal" },
-  { id: "creative", label: "Creative" },
-  { id: "shorten", label: "Shorten" },
-  { id: "expand", label: "Expand" },
-] as const;
-
-const tones = ["Neutral", "Confident", "Friendly", "Academic", "Professional", "Simple"];
 const historyKey = "rewrite-studio-history";
-
-type Mode = (typeof modes)[number]["id"];
 
 type HistoryItem = {
   id: string;
   input: string;
   output: string;
-  mode: Mode;
-  tone: string;
+  mode: ModeId;
+  tone: ToneId;
   strength: number;
   createdAt: string;
 };
@@ -52,9 +42,6 @@ type ApiResponse = {
   usage?: TokenUsage;
   error?: string;
 };
-
-const sampleText =
-  "Clear writing helps readers understand ideas faster. A strong paraphrasing tool should preserve meaning while improving tone, structure, and flow.";
 
 function countWords(value: string) {
   const trimmed = value.trim();
@@ -74,17 +61,23 @@ function readHistory() {
   }
 }
 
+function isToneId(value: string): value is ToneId {
+  return toneIds.includes(value as ToneId);
+}
+
 export function ParaphraserApp() {
-  const [input, setInput] = useState(sampleText);
+  const { locale, setLocale, t } = useLanguage();
+  const [input, setInput] = useState(t.sampleText);
   const [output, setOutput] = useState("");
-  const [mode, setMode] = useState<Mode>("standard");
-  const [tone, setTone] = useState("Neutral");
+  const [mode, setMode] = useState<ModeId>("standard");
+  const [tone, setTone] = useState<ToneId>("Neutral");
   const [strength, setStrength] = useState(3);
   const [history, setHistory] = useState<HistoryItem[]>(() => readHistory());
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [model, setModel] = useState("");
+  const previousSampleRef = useRef(t.sampleText);
   const [usage, setUsage] = useState<TokenUsage | null>(null);
 
   const inputStats = useMemo(() => ({ words: countWords(input), chars: input.length }), [input]);
@@ -95,10 +88,22 @@ export function ParaphraserApp() {
     window.localStorage.setItem(historyKey, JSON.stringify(history));
   }, [history]);
 
+  useEffect(() => {
+    const previousSample = previousSampleRef.current;
+    previousSampleRef.current = t.sampleText;
+
+    setInput((current) => {
+      if (current === previousSample || current.trim() === "") {
+        return t.sampleText;
+      }
+      return current;
+    });
+  }, [locale, t.sampleText]);
+
   async function paraphrase() {
     if (!input.trim()) {
       setStatus("error");
-      setError("Enter text to paraphrase.");
+      setError(t.enterText);
       return;
     }
 
@@ -116,7 +121,7 @@ export function ParaphraserApp() {
       const data = (await response.json()) as ApiResponse;
 
       if (!response.ok || !data.output) {
-        throw new Error(data.error || "Unable to paraphrase this text.");
+        throw new Error(data.error || t.unableToParaphrase);
       }
 
       setOutput(data.output);
@@ -137,7 +142,7 @@ export function ParaphraserApp() {
       setHistory((items) => [item, ...items.filter((existing) => existing.output !== data.output)].slice(0, 8));
     } catch (caught) {
       setStatus("error");
-      setError(caught instanceof Error ? caught.message : "Something went wrong.");
+      setError(caught instanceof Error ? caught.message : t.somethingWentWrong);
     }
   }
 
@@ -155,7 +160,7 @@ export function ParaphraserApp() {
     setInput(item.input);
     setOutput(item.output);
     setMode(item.mode);
-    setTone(item.tone);
+    setTone(isToneId(item.tone) ? item.tone : "Neutral");
     setStrength(item.strength);
     setStatus("success");
     setError("");
@@ -181,54 +186,84 @@ export function ParaphraserApp() {
               <div className="min-w-0">
                 <div className="mb-3 inline-flex items-center gap-2 rounded-md border border-[#B9B4C7] bg-[#B9B4C7]/28 px-3 py-1.5 text-sm font-semibold text-[#352F44]">
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  AI paraphrasing workspace
+                  {t.workspaceBadge}
                 </div>
                 <p className="max-w-2xl text-sm leading-6 text-[#5C5470] sm:text-base">
-                  Rewrite text with controlled tone, mode, and strength while keeping your original meaning intact.
+                  {t.workspaceDescription}
                 </p>
               </div>
             </div>
-            <div className="grid gap-2 rounded-lg border border-[#B9B4C7]/80 bg-[#352F44] p-4 text-white shadow-[0_18px_50px_rgba(15,23,42,0.22)] sm:min-w-64 lg:max-w-xs">
-              <span className="text-xs font-medium uppercase tracking-normal text-[#B9B4C7]">Provider status</span>
-              <span className="truncate text-sm font-semibold">{model ? model : "OpenRouter-ready"}</span>
+            <div className="flex flex-col gap-3 sm:min-w-64 lg:max-w-xs">
+              <div
+                className="inline-flex self-start rounded-md border border-[#B9B4C7]/80 bg-[#FAF0E6] p-1 shadow-sm"
+                role="group"
+                aria-label={t.language}
+              >
+                {locales.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setLocale(item)}
+                    aria-pressed={locale === item}
+                    className={`h-9 min-w-12 rounded-md px-3 text-sm font-semibold transition ${
+                      locale === item
+                        ? "bg-[#352F44] text-white shadow-[0_8px_18px_rgba(53,47,68,0.2)]"
+                        : "text-[#5C5470] hover:bg-[#B9B4C7]/28 hover:text-[#352F44]"
+                    }`}
+                  >
+                    {localeLabels[item]}
+                  </button>
+                ))}
+              </div>
+              <div className="grid gap-2 rounded-lg border border-[#B9B4C7]/80 bg-[#352F44] p-4 text-white shadow-[0_18px_50px_rgba(15,23,42,0.22)]">
+                <span className="text-xs font-medium uppercase tracking-normal text-[#B9B4C7]">{t.providerStatus}</span>
+                <span className="truncate text-sm font-semibold">{model ? model : t.openRouterReady}</span>
+              </div>
             </div>
           </div>
         </header>
 
         <section className="grid gap-4 rounded-lg border border-[#B9B4C7]/70 bg-[#FAF0E6]/82 p-3 shadow-[0_20px_70px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:p-4 lg:grid-cols-[1fr_auto]">
           <div className="flex flex-wrap gap-2" aria-label="Rewrite modes">
-            {modes.map((item) => (
+            {modeIds.map((item) => (
               <button
-                key={item.id}
+                key={item}
                 type="button"
-                onClick={() => setMode(item.id)}
+                onClick={() => setMode(item)}
                 className={`h-10 rounded-md border px-3 text-sm font-medium transition ${
-                  mode === item.id
+                  mode === item
                     ? "border-[#352F44] bg-[#352F44] text-white shadow-[0_10px_24px_rgba(53,47,68,0.22)]"
                     : "border-[#B9B4C7]/80 bg-[#FAF0E6]/82 text-[#5C5470] hover:border-[#5C5470] hover:bg-[#B9B4C7]/28 hover:text-[#352F44]"
                 }`}
               >
-                {item.label}
+                {t.modes[item]}
               </button>
             ))}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-[minmax(10rem,12rem)_minmax(12rem,16rem)]">
             <label className="grid gap-1 text-xs font-medium uppercase tracking-normal text-[#5C5470]">
-              Tone
+              {t.toneLabel}
               <select
                 value={tone}
-                onChange={(event) => setTone(event.target.value)}
+                onChange={(event) => {
+                  const nextTone = event.target.value;
+                  if (isToneId(nextTone)) {
+                    setTone(nextTone);
+                  }
+                }}
                 className="h-10 rounded-md border border-[#B9B4C7]/80 bg-[#FAF0E6] px-3 text-sm font-medium normal-case text-[#352F44] shadow-sm outline-none transition focus:border-[#5C5470] focus:ring-4 focus:ring-[#B9B4C7]/40"
               >
-                {tones.map((item) => (
-                  <option key={item}>{item}</option>
+                {toneIds.map((item) => (
+                  <option key={item} value={item}>
+                    {t.tones[item]}
+                  </option>
                 ))}
               </select>
             </label>
 
             <label className="grid gap-1 text-xs font-medium uppercase tracking-normal text-[#5C5470]">
-              Strength: {strength}
+              {t.strengthLabel}: {strength}
               <input
                 type="range"
                 min="1"
@@ -243,31 +278,35 @@ export function ParaphraserApp() {
 
         <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <EditorPanel
-            title="Original"
+            title={t.original}
             value={input}
-            placeholder="Paste or type text to rewrite..."
+            placeholder={t.inputPlaceholder}
             stats={inputStats}
+            wordsLabel={t.words}
+            charactersLabel={t.characters}
             onChange={setInput}
             actions={
               <>
-                <IconButton label="Use sample text" onClick={() => setInput(sampleText)} icon={<RotateCcw />} />
-                <IconButton label="Clear input" onClick={() => setInput("")} icon={<Eraser />} />
+                <IconButton label={t.useSample} onClick={() => setInput(t.sampleText)} icon={<RotateCcw />} />
+                <IconButton label={t.clearInput} onClick={() => setInput("")} icon={<Eraser />} />
               </>
             }
           />
 
           <EditorPanel
-            title="Rewrite"
+            title={t.rewrite}
             value={output}
-            placeholder="Your rewritten text will appear here."
+            placeholder={t.outputPlaceholder}
             stats={outputStats}
+            wordsLabel={t.words}
+            charactersLabel={t.characters}
             onChange={setOutput}
             readOnly={status === "loading"}
             actions={
               <>
-                <IconButton label="Copy rewrite" onClick={copyOutput} disabled={!output} icon={copied ? <Check /> : <Copy />} />
+                <IconButton label={t.copyRewrite} onClick={copyOutput} disabled={!output} icon={copied ? <Check /> : <Copy />} />
                 <IconButton
-                  label="Swap input and rewrite"
+                  label={t.swapPanels}
                   onClick={() => {
                     setInput(output);
                     setOutput(input);
@@ -283,6 +322,9 @@ export function ParaphraserApp() {
         <div className="flex flex-col gap-3 rounded-lg border border-[#B9B4C7]/70 bg-[#FAF0E6]/88 p-3 shadow-[0_18px_60px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-h-6 flex-col gap-2 text-sm">
             {status === "error" ? <p className="font-medium text-red-700">{error}</p> : null}
+            {status === "success" ? <p className="font-medium text-[#352F44]">{t.rewriteComplete}</p> : null}
+            {status === "idle" ? <p className="text-[#5C5470]">{t.privacyNote}</p> : null}
+            {status === "loading" ? <p className="text-[#5C5470]">{t.rewriting}</p> : null}
             {status === "success" ? <p className="font-medium text-[#352F44]">Rewrite complete. Saved to local history.</p> : null}
             {status === "idle" ? <p className="text-[#5C5470]">Your text stays in this browser unless you send it for rewriting.</p> : null}
             {status === "loading" ? <p className="text-[#5C5470]">Rewriting with OpenRouter...</p> : null}
@@ -296,7 +338,7 @@ export function ParaphraserApp() {
             className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-gradient-to-r from-[#352F44] via-[#5C5470] to-[#352F44] px-5 text-sm font-semibold text-white shadow-[0_16px_36px_rgba(53,47,68,0.24)] transition hover:brightness-110 disabled:from-[#B9B4C7] disabled:via-[#B9B4C7] disabled:to-[#B9B4C7] sm:min-w-40"
           >
             {status === "loading" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
-            Paraphrase
+            {t.paraphrase}
           </button>
         </div>
 
@@ -304,7 +346,7 @@ export function ParaphraserApp() {
           <div className="mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <History className="h-4 w-4 text-[#5C5470]" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-[#352F44]">Local history</h2>
+              <h2 className="text-sm font-semibold text-[#352F44]">{t.localHistory}</h2>
             </div>
             <button
               type="button"
@@ -313,7 +355,7 @@ export function ParaphraserApp() {
               className="inline-flex h-9 items-center gap-2 rounded-md border border-[#B9B4C7]/80 bg-[#FAF0E6] px-3 text-xs font-medium text-[#5C5470] shadow-sm transition hover:bg-[#B9B4C7]/20 disabled:opacity-40"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Clear
+              {t.clear}
             </button>
           </div>
 
@@ -327,8 +369,8 @@ export function ParaphraserApp() {
                   className="min-h-32 rounded-md border border-[#B9B4C7]/80 bg-[#FAF0E6] p-3 text-left shadow-sm transition hover:border-[#5C5470] hover:bg-[#B9B4C7]/28"
                 >
                   <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[#5C5470]">
-                    <span>{modes.find((entry) => entry.id === item.mode)?.label}</span>
-                    <span>{new Date(item.createdAt).toLocaleDateString()}</span>
+                    <span>{t.modes[item.mode]}</span>
+                    <span>{new Date(item.createdAt).toLocaleDateString(locale === "mm" ? "my-MM" : "en-US")}</span>
                   </div>
                   <p className="line-clamp-4 text-sm leading-6 text-[#5C5470]">{item.output}</p>
                 </button>
@@ -336,7 +378,7 @@ export function ParaphraserApp() {
             </div>
           ) : (
             <div className="flex min-h-28 items-center justify-center rounded-md border border-dashed border-[#B9B4C7]/80 bg-[#FAF0E6]/70 text-sm text-[#5C5470]">
-              Completed rewrites will appear here.
+              {t.emptyHistory}
             </div>
           )}
         </aside>
@@ -350,6 +392,8 @@ function EditorPanel({
   value,
   placeholder,
   stats,
+  wordsLabel,
+  charactersLabel,
   actions,
   onChange,
   readOnly = false,
@@ -358,6 +402,8 @@ function EditorPanel({
   value: string;
   placeholder: string;
   stats: { words: number; chars: number };
+  wordsLabel: string;
+  charactersLabel: string;
   actions: ReactNode;
   onChange: (value: string) => void;
   readOnly?: boolean;
@@ -376,8 +422,12 @@ function EditorPanel({
         className="min-h-0 flex-1 resize-none border-0 bg-transparent p-4 text-base leading-7 text-[#352F44] outline-none placeholder:text-[#B9B4C7]"
       />
       <div className="flex h-11 items-center justify-between border-t border-[#B9B4C7]/70 px-4 text-xs font-medium text-[#5C5470]">
-        <span>{stats.words} words</span>
-        <span>{stats.chars} characters</span>
+        <span>
+          {stats.words} {wordsLabel}
+        </span>
+        <span>
+          {stats.chars} {charactersLabel}
+        </span>
       </div>
     </div>
   );
