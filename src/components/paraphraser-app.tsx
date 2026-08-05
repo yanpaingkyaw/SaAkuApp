@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
+  Zap,
 } from "lucide-react";
 import Image from "next/image";
 import { cloneElement, useEffect, useMemo, useRef, useState } from "react";
@@ -29,14 +30,16 @@ type HistoryItem = {
   createdAt: string;
 };
 
+type TokenUsage = {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+};
+
 type ApiResponse = {
   output?: string;
   model?: string;
-  usage?: {
-    promptTokens?: number;
-    completionTokens?: number;
-    totalTokens?: number;
-  };
+  usage?: TokenUsage;
   error?: string;
 };
 
@@ -75,6 +78,7 @@ export function ParaphraserApp() {
   const [copied, setCopied] = useState(false);
   const [model, setModel] = useState("");
   const previousSampleRef = useRef(t.sampleText);
+  const [usage, setUsage] = useState<TokenUsage | null>(null);
 
   const inputStats = useMemo(() => ({ words: countWords(input), chars: input.length }), [input]);
   const outputStats = useMemo(() => ({ words: countWords(output), chars: output.length }), [output]);
@@ -106,6 +110,7 @@ export function ParaphraserApp() {
     setStatus("loading");
     setError("");
     setCopied(false);
+    setUsage(null);
 
     try {
       const response = await fetch("/api/paraphrase", {
@@ -121,6 +126,7 @@ export function ParaphraserApp() {
 
       setOutput(data.output);
       setModel(data.model || "");
+      setUsage(data.usage ?? null);
       setStatus("success");
 
       const item: HistoryItem = {
@@ -158,6 +164,7 @@ export function ParaphraserApp() {
     setStrength(item.strength);
     setStatus("success");
     setError("");
+    setUsage(null);
   }
 
   return (
@@ -313,11 +320,15 @@ export function ParaphraserApp() {
         </section>
 
         <div className="flex flex-col gap-3 rounded-lg border border-[#B9B4C7]/70 bg-[#FAF0E6]/88 p-3 shadow-[0_18px_60px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-h-6 text-sm">
+          <div className="flex min-h-6 flex-col gap-2 text-sm">
             {status === "error" ? <p className="font-medium text-red-700">{error}</p> : null}
             {status === "success" ? <p className="font-medium text-[#352F44]">{t.rewriteComplete}</p> : null}
             {status === "idle" ? <p className="text-[#5C5470]">{t.privacyNote}</p> : null}
             {status === "loading" ? <p className="text-[#5C5470]">{t.rewriting}</p> : null}
+            {status === "success" ? <p className="font-medium text-[#352F44]">Rewrite complete. Saved to local history.</p> : null}
+            {status === "idle" ? <p className="text-[#5C5470]">Your text stays in this browser unless you send it for rewriting.</p> : null}
+            {status === "loading" ? <p className="text-[#5C5470]">Rewriting with OpenRouter...</p> : null}
+            {status === "success" && usage ? <TokenUsageBadge usage={usage} /> : null}
           </div>
 
           <button
@@ -444,5 +455,39 @@ function IconButton({
     >
       {cloneElement(icon, { className: "h-4 w-4", "aria-hidden": "true" })}
     </button>
+  );
+}
+
+function formatTokenCount(value?: number) {
+  if (typeof value !== "number" || Number.isNaN(value)) {
+    return "—";
+  }
+
+  return value.toLocaleString();
+}
+
+function TokenUsageBadge({ usage }: { usage: TokenUsage }) {
+  const total = formatTokenCount(usage.totalTokens);
+  const prompt = formatTokenCount(usage.promptTokens);
+  const completion = formatTokenCount(usage.completionTokens);
+
+  return (
+    <div
+      className="inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-[#5FA8A3]/55 bg-[#E7F6F4] px-3 py-2 text-[#1F5C58] shadow-[0_8px_20px_rgba(31,92,88,0.08)]"
+      aria-label={`Token usage for this rewrite: ${total} total, ${prompt} prompt, ${completion} completion`}
+    >
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
+        <Zap className="h-3.5 w-3.5 text-[#2F8A84]" aria-hidden="true" />
+        Token usage
+      </span>
+      <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium">
+        <span className="rounded bg-[#2F8A84]/12 px-1.5 py-0.5 font-semibold text-[#17665F]">
+          {total} total
+        </span>
+        <span className="text-[#3A7D78]">
+          {prompt} prompt · {completion} completion
+        </span>
+      </span>
+    </div>
   );
 }
